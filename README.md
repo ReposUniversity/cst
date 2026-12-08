@@ -72,26 +72,28 @@ A powerful, open source parental control application for Android that provides u
 
 ```
 ├── core/
-│   ├── ScreenTimeApplication.java    # Application class and initialization
-│   ├── TimeManager.java             # Time tracking and blocking logic
-│   └── NotificationHelper.java      # Notification management
+│   ├── ScreenTimeApplication.kt     # Application class and initialization
+│   ├── TimeManager.kt               # Time tracking and blocking logic
+│   ├── DeviceSecurityManager.kt     # Device identity and message encryption
+│   └── NotificationHelper.kt        # Notification management
 ├── service/
-│   ├── ScreenLockService.java       # Foreground service for monitoring
-│   ├── ScreenTimeWorker.java        # Background worker for resilience
-│   └── MediaNotificationListener.java # Media session control
+│   ├── ScreenLockService.kt         # Foreground service for monitoring
+│   ├── ScreenTimeWorker.kt          # Background worker for resilience
+│   └── ParentDiscoveryService.kt    # Optional parent-device discovery
 ├── ui/
 │   ├── activities/
-│   │   ├── MainActivity.java        # Main blocking interface
-│   │   └── StatusActivity.java      # Usage statistics display
+│   │   ├── MainActivity.kt          # Permission checks and app entry point
+│   │   └── StatusActivity.kt        # Usage statistics display
 │   └── fragments/
-│       ├── FirstFragment.java       # Primary UI controls
-│       └── SecondFragment.java      # Settings and configuration
+│       ├── FirstFragment.kt         # Primary UI controls
+│       ├── SecondFragment.kt        # Settings and configuration
+│       └── StatusFragment.kt        # Usage status display
 ├── model/
-│   ├── Credit.java                  # Time credit data structure
-│   └── CreditPreferences.java       # Persistent storage
+│   ├── Credit.kt                    # Time credit data structure
+│   └── CreditPreferences.kt         # Persistent storage
 └── utils/
-    ├── Utils.java                   # Utility functions
-    └── MediaControlHelper.java      # Media session helpers
+    ├── Utils.kt                     # Utility functions
+    └── AdminPasswordDialog.kt       # Admin password dialog
 ```
 
 ### Key Design Patterns
@@ -105,12 +107,12 @@ A powerful, open source parental control application for Android that provides u
 
 ### Time Management
 
-```java
-// Set daily credit (minutes, 5-min extensions, 1-min extensions)
-Credit dailyCredit = new Credit(120, 2, 5); // 2 hours, 2×5min, 5×1min extensions
+```kotlin
+// Set daily credit (minutes, 5-minute extensions, 10-minute extensions)
+val dailyCredit = Credit(minutes = 120, fiveExtends = 2, tenExtends = 5)
 
 // Check if time is expiring soon (within 5 minutes)
-boolean expiring = credit.expiresSoon(app.duration);
+val expiring = dailyCredit.expiresSoon(app.getDuration())
 ```
 
 ### Service Configuration
@@ -168,30 +170,30 @@ boolean expiring = credit.expiresSoon(app.duration);
 
 ### Key Classes Overview
 
-#### TimeManager.java
+#### TimeManager.kt
 Central time management and blocking logic:
-```java
+```kotlin
 // Update blocking state based on current usage
-public static boolean updateBlockedState(Context context)
+fun updateBlockedState(context: Context): Boolean
 
 // Extend time with admin privileges  
-public static void directTimeExtension(Context context, int minutes)
+fun directTimeExtension(context: Context, minutes: Int)
 
 // Extend time using available credits
-public static boolean extendTimeWithCredits(Context context, int minutes)
+fun extendTimeWithCredits(context: Context, minutes: Int): Boolean
 ```
 
-#### ScreenLockService.java
+#### ScreenLockService.kt
 Foreground service for persistent monitoring:
-```java
+```kotlin
 // Show/hide blocking overlay
-private void updateBlockingOverlay()
+fun updateBlockingOverlay()
 
 // Bring app to foreground for media interruption
-private void bringAppToForeground()
+private fun bringAppToForeground()
 
 // Handle periodic time checks
-private void setupPeriodicChecks()
+private fun setupPeriodicChecks()
 ```
 
 ### Adding New Features
