@@ -18,6 +18,7 @@ import android.os.PowerManager
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
@@ -29,8 +30,11 @@ import io.github.childscreentime.R
 import io.github.childscreentime.core.ScreenTimeApplication
 import io.github.childscreentime.core.TimeManager
 import io.github.childscreentime.model.Credit
+import io.github.childscreentime.model.FamilyTaskStore
 import io.github.childscreentime.ui.activities.MainActivity
+import io.github.childscreentime.ui.activities.ParentUnlockActivity
 import io.github.childscreentime.ui.activities.StatusActivity
+import io.github.childscreentime.utils.Utils
 
 /** Foreground service that monitors screen time and displays the blocking overlay. */
 class ScreenLockService : Service() {
@@ -38,11 +42,18 @@ class ScreenLockService : Service() {
     private var blockingView: View? = null
     private lateinit var app: ScreenTimeApplication
     private var isShowingBlockingView = false
+    private var isManagerVisible = false
     private var periodicHandler: Handler? = null
     private var periodicCheck: Runnable? = null
     private var powerManager: PowerManager? = null
     private var isScreenOn = true
     private var screenReceiver: BroadcastReceiver? = null
+    private var lastForegroundPackage: String? = null
+    private var lastForegroundEventTime = 0L
+    private val foregroundPackagesAtLastEventTime = mutableSetOf<String>()
+    private var lastRestrictedPromptPackage: String? = null
+    private var lastRestrictedPromptAt = 0L
+    @Volatile private var restrictedForegroundPackage: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -58,12 +69,23 @@ class ScreenLockService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.d(TAG, "ScreenLockService started")
-        if (intent?.action == UPDATE_OVERLAY_ONLY) {
-            Log.d(TAG, "Received blocking state update request")
-            updateBlockingOverlay()
-        } else {
-            TimeManager.updateBlockedState(this)
-            updateBlockingOverlay()
+        when (intent?.action) {
+            MANAGER_VISIBLE -> {
+                isManagerVisible = true
+                updateBlockingOverlay()
+            }
+            MANAGER_HIDDEN -> {
+                isManagerVisible = false
+                lastRestrictedPromptPackage = null
+                lastRestrictedPromptAt = 0L
+                TimeManager.updateBlockedState(this)
+                updateBlockingOverlay()
+            }
+            UPDATE_OVERLAY_ONLY -> updateBlockingOverlay()
+            else -> {
+                TimeManager.updateBlockedState(this)
+                updateBlockingOverlay()
+            }
         }
         return START_STICKY
     }
@@ -79,9 +101,15 @@ class ScreenLockService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     fun updateBlockingOverlay() {
-        val shouldBlock = ScreenTimeApplication.getFromContext(this).isBlocked()
+        refreshForegroundAppRestriction()
+        val proofCameraAllowed = app.isProofCameraAllowed(lastForegroundPackage)
+        val shouldBlock = (app.isBlocked() && !proofCameraAllowed) || restrictedForegroundPackage != null
+        Log.d(TAG, "Proof camera access active for ${lastForegroundPackage}: $proofCameraAllowed")
         Log.d(TAG, "updateBlockingOverlay - shouldBlock: $shouldBlock, isShowingBlockingView: $isShowingBlockingView")
+        restrictedForegroundPackage?.takeIf { !isManagerVisible }?.let(::requestRestrictedAppPin)
         when {
+            shouldBlock && isManagerVisible && isShowingBlockingView -> hideBlockingOverlay()
+            shouldBlock && isManagerVisible -> Log.d(TAG, "Manager is visible; blocking overlay stays hidden")
             shouldBlock && !isShowingBlockingView -> {
                 Log.d(TAG, "Showing blocking overlay")
                 showBlockingOverlay()
@@ -94,6 +122,71 @@ class ScreenLockService : Service() {
         }
         updateNotification()
         periodicHandler?.postDelayed({ reschedulePeriodicCheckAfterUpdate() }, 100)
+    }
+
+    /** Settings and a few other system screens hide application overlays for tapjacking protection.
+     * Bring the PIN activity to the foreground as a fallback so those apps remain parent-gated. */
+    private fun requestRestrictedAppPin(packageName: String) {
+        if (AppRestrictionAccessibilityService.isEnabled(this)) return
+        val now = System.currentTimeMillis()
+        if (lastRestrictedPromptPackage == packageName && now - lastRestrictedPromptAt < 5_000L) return
+        lastRestrictedPromptPackage = packageName
+        lastRestrictedPromptAt = now
+        runCatching {
+            startActivity(Intent(this, ParentUnlockActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                putExtra(ParentUnlockActivity.EXTRA_RESTRICTED_PACKAGE, packageName)
+            })
+            Log.i(TAG, "Opened admin PIN screen for restricted app $packageName")
+        }.onFailure { error ->
+            Log.e(TAG, "Could not open admin PIN screen for restricted app $packageName", error)
+        }
+    }
+
+    private fun refreshForegroundAppRestriction() {
+        if (powerManager?.isInteractive != true || !Utils.isUsageAccessAllowed(this)) {
+            restrictedForegroundPackage = null
+            return
+        }
+        val scanFrom = if (lastForegroundEventTime == 0L) {
+            Utils.getTodayAsMillis()
+        } else {
+            maxOf(Utils.getTodayAsMillis(), lastForegroundEventTime - 2_000L)
+        }
+        val foregroundEvents = runCatching { Utils.getForegroundEvents(this, scanFrom) }.getOrNull().orEmpty()
+        foregroundEvents.forEach { event ->
+            if (event.timestamp < lastForegroundEventTime) return@forEach
+            if (event.timestamp == lastForegroundEventTime && event.packageName in foregroundPackagesAtLastEventTime) {
+                return@forEach
+            }
+            if (event.timestamp > lastForegroundEventTime) {
+                lastForegroundEventTime = event.timestamp
+                foregroundPackagesAtLastEventTime.clear()
+            }
+            foregroundPackagesAtLastEventTime += event.packageName
+            if (!event.packageName.startsWith("com.android.systemui")) {
+                lastForegroundPackage = event.packageName
+            }
+            // Process every transition, not just the current app. A quick leave-and-return
+            // between polls must revoke the previous app's parent authorization.
+            app.clearRestrictedAppAccessAfterLeaving(event.packageName, isManagerVisible, event.timestamp)
+        }
+        if (lastForegroundEventTime > 0L) {
+            app.clearRestrictedAppAccessAfterLeaving(lastForegroundPackage, isManagerVisible, lastForegroundEventTime)
+        }
+        val packageName = lastForegroundPackage?.takeIf { it != packageName } ?: run {
+            restrictedForegroundPackage = null
+            return
+        }
+        if (app.isRestrictedAppAllowed(packageName)) {
+            restrictedForegroundPackage = null
+            return
+        }
+        val store = FamilyTaskStore(this)
+        val blocked = store.isAppBlocked(packageName)
+        val appLimit = store.appDailyLimitMinutes(packageName)
+        val exceededLimit = appLimit != null && Utils.getAppUsageMinutesToday(this, packageName) >= appLimit
+        restrictedForegroundPackage = packageName.takeIf { blocked || exceededLimit }
     }
 
     private fun reschedulePeriodicCheckAfterUpdate() {
@@ -122,8 +215,7 @@ class ScreenLockService : Service() {
             setupBlockingView(view)
             windowManager?.addView(view, createOverlayParams())
             isShowingBlockingView = true
-            Thread { bringAppToForeground() }.start()
-            Log.d(TAG, "Blocking overlay shown and app bring-to-foreground queued")
+            Log.d(TAG, "Blocking overlay shown")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to show blocking overlay", e)
         }
@@ -144,54 +236,55 @@ class ScreenLockService : Service() {
         }
     }
 
-    private fun bringAppToForeground() {
-        try {
-            val intent = Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT)
-                putExtra(FOR_BLOCKING, true)
-            }
-            startActivity(intent)
-            Log.d(TAG, "Started MainActivity for blocking with NEW_TASK | CLEAR_TASK | BROUGHT_TO_FRONT")
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to bring app to foreground", e)
-        }
-    }
-
     private fun setupBlockingContent(target: View) {
         val contentArea = target.findViewById<FrameLayout>(R.id.content_area)
         if (contentArea == null) {
             Log.e(TAG, "Content area not found in service_blocking_layout")
             return
         }
-        val firstFragmentView = LayoutInflater.from(this).inflate(R.layout.fragment_first, null)
-        contentArea.addView(firstFragmentView)
-        target.tag = firstFragmentView
-        setupFirstFragmentButtons(firstFragmentView)
+        val themedContext = ContextThemeWrapper(this, R.style.Theme_Childscreentime)
+        val taskPromptView = LayoutInflater.from(themedContext).inflate(R.layout.fragment_first, null)
+        val restrictedPackage = restrictedForegroundPackage
+        val blockingTitle = taskPromptView.findViewById<TextView>(R.id.blockingTitle)
+        val blockingMessage = taskPromptView.findViewById<TextView>(R.id.blockingMessage)
+        if (restrictedPackage != null) {
+            val appLabel = runCatching {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(restrictedPackage, 0)).toString()
+            }.getOrDefault("este app")
+            blockingTitle.text = "Acesso a $appLabel bloqueado"
+            blockingMessage.text = "Peça a um responsável para autorizar este app com o PIN de admin."
+        } else {
+            blockingTitle.text = "Seu tempo de tela acabou"
+            blockingMessage.text = "Faça uma tarefa para ganhar mais tempo."
+        }
+        contentArea.addView(taskPromptView)
+        target.tag = taskPromptView
+        setupFirstFragmentButtons(taskPromptView)
     }
 
     private fun setupFirstFragmentButtons(firstFragmentView: View?) {
         if (firstFragmentView == null) return
-        val extend10Button = firstFragmentView.findViewById<Button>(R.id.button_first)
-        val extend5Button = firstFragmentView.findViewById<Button>(R.id.button_extfive)
-        val credit = app.getTodayCredit()
-        extend10Button?.apply {
-            isEnabled = credit?.tenExtends?.let { it > 0 } == true
-            setOnClickListener {
-                Log.d(TAG, "10-minute extension requested from overlay")
-                if (TimeManager.extendTimeWithCredits(this@ScreenLockService, 10)) {
-                    updateBlockingOverlay()
-                    MainActivity.finishBlockingInstance()
-                }
-            }
+        firstFragmentView.findViewById<Button>(R.id.openTasksButton)?.setOnClickListener {
+            startActivity(Intent(this, StatusActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            })
         }
-        extend5Button?.apply {
-            isEnabled = credit?.fiveExtends?.let { it > 0 } == true
+        firstFragmentView.findViewById<View>(R.id.parentUnlockButton)?.setOnClickListener {
+            startActivity(Intent(this, ParentUnlockActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }
+        firstFragmentView.findViewById<Button>(R.id.parentUnlockButton)?.visibility =
+            if (app.isBlocked()) View.VISIBLE else View.GONE
+        firstFragmentView.findViewById<Button>(R.id.parentAppUnlockButton)?.apply {
+            val restrictedPackage = restrictedForegroundPackage
+            visibility = if (restrictedPackage != null) View.VISIBLE else View.GONE
             setOnClickListener {
-                Log.d(TAG, "5-minute extension requested from overlay")
-                if (TimeManager.extendTimeWithCredits(this@ScreenLockService, 5)) {
-                    updateBlockingOverlay()
-                    MainActivity.finishBlockingInstance()
-                }
+                val packageToAuthorize = restrictedForegroundPackage ?: return@setOnClickListener
+                startActivity(Intent(this@ScreenLockService, ParentUnlockActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    putExtra(ParentUnlockActivity.EXTRA_RESTRICTED_PACKAGE, packageToAuthorize)
+                })
             }
         }
     }
@@ -212,139 +305,6 @@ class ScreenLockService : Service() {
                 keyCode == KeyEvent.KEYCODE_APP_SWITCH
             if (blockedKey) Log.d(TAG, "Blocked hardware key: $keyCode")
             blockedKey
-        }
-        target.findViewById<View>(R.id.fab)?.setOnClickListener {
-            Log.d(TAG, "Settings FAB clicked from overlay - requesting password")
-            showPasswordDialog()
-        }
-        updateTimeDisplay(target)
-    }
-
-    private fun updateTimeDisplay(target: View?) {
-        val firstFragmentView = target?.tag as? View ?: return
-        firstFragmentView.findViewById<TextView>(R.id.duration)?.text = "RESTRICTED"
-    }
-
-    private fun updateTimeDisplay() = updateTimeDisplay(blockingView)
-
-    private fun showPasswordDialog() {
-        try {
-            val passwordLayout = android.widget.LinearLayout(this).apply {
-                orientation = android.widget.LinearLayout.VERTICAL
-                setPadding(50, 50, 50, 50)
-                setBackgroundColor(0xFF2C2C2C.toInt())
-            }
-            val title = TextView(this).apply {
-                text = "Admin Password Required"
-                setTextColor(0xFFFFFFFF.toInt())
-                textSize = 18f
-                gravity = Gravity.CENTER
-                setPadding(0, 0, 0, 30)
-            }
-            passwordLayout.addView(title)
-            val passwordInput = android.widget.EditText(this).apply {
-                hint = "Enter password"
-                inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
-                setTextColor(0xFFFFFFFF.toInt())
-                setHintTextColor(0xFFAAAAAA.toInt())
-                setBackgroundColor(0xFF444444.toInt())
-                setPadding(20, 20, 20, 20)
-            }
-            passwordLayout.addView(passwordInput)
-            val buttonsLayout = android.widget.LinearLayout(this).apply {
-                orientation = android.widget.LinearLayout.HORIZONTAL
-                setPadding(0, 30, 0, 0)
-            }
-            buttonsLayout.addView(android.widget.Button(this).apply {
-                text = "Cancel"
-                setBackgroundColor(0xFF666666.toInt())
-                setTextColor(0xFFFFFFFF.toInt())
-                setOnClickListener {
-                    Log.d(TAG, "Password dialog cancelled")
-                    showMainBlockingContent()
-                }
-            })
-            buttonsLayout.addView(android.widget.Button(this).apply {
-                text = "OK"
-                setBackgroundColor(0xFF4CAF50.toInt())
-                setTextColor(0xFFFFFFFF.toInt())
-                setOnClickListener {
-                    if (passwordInput.text.toString() == ADMIN_PASSWORD) {
-                        Log.d(TAG, "Correct password entered - extending time and showing status activity")
-                        TimeManager.directTimeExtension(this@ScreenLockService, 5)
-                        updateBlockingOverlay()
-                        MainActivity.finishBlockingInstance()
-                        val statusIntent = Intent(this@ScreenLockService, StatusActivity::class.java).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                        }
-                        startActivity(statusIntent)
-                    } else {
-                        Log.d(TAG, "Incorrect password entered")
-                        showPasswordError()
-                    }
-                }
-            })
-            passwordLayout.addView(buttonsLayout)
-            val contentArea = blockingView?.findViewById<FrameLayout>(R.id.content_area)
-            contentArea?.removeAllViews()
-            contentArea?.addView(passwordLayout)
-            Log.d(TAG, "Password dialog shown")
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to show password dialog", e)
-        }
-    }
-
-    private fun showPasswordError() {
-        try {
-            val errorLayout = android.widget.LinearLayout(this).apply {
-                orientation = android.widget.LinearLayout.VERTICAL
-                setPadding(50, 50, 50, 50)
-                setBackgroundColor(0xFF2C2C2C.toInt())
-            }
-            errorLayout.addView(TextView(this).apply {
-                text = "Incorrect Password!\nAccess Denied"
-                setTextColor(0xFFFF4444.toInt())
-                textSize = 20f
-                gravity = Gravity.CENTER
-                setPadding(0, 0, 0, 30)
-            })
-            errorLayout.addView(android.widget.Button(this).apply {
-                text = "OK"
-                setBackgroundColor(0xFF666666.toInt())
-                setTextColor(0xFFFFFFFF.toInt())
-                setOnClickListener {
-                    Log.d(TAG, "Password error acknowledged - returning to main screen")
-                    showMainBlockingContent()
-                }
-            })
-            blockingView?.findViewById<FrameLayout>(R.id.content_area)?.apply {
-                removeAllViews()
-                addView(errorLayout)
-            }
-            Log.d(TAG, "Password error dialog shown")
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to show password error", e)
-            showMainBlockingContent()
-        }
-    }
-
-    private fun showMainBlockingContent() {
-        try {
-            val view = blockingView ?: return
-            val contentArea = view.findViewById<FrameLayout>(R.id.content_area) ?: return
-            contentArea.removeAllViews()
-            val firstFragmentView = LayoutInflater.from(this).inflate(R.layout.fragment_first, null)
-            contentArea.addView(firstFragmentView)
-            view.tag = firstFragmentView
-            setupFirstFragmentButtons(firstFragmentView)
-            view.findViewById<View>(R.id.fab)?.setOnClickListener {
-                Log.d(TAG, "Settings FAB clicked from main screen - requesting password")
-                showPasswordDialog()
-            }
-            updateTimeDisplay()
-            Log.d(TAG, "Restored main blocking content")
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to show main blocking content", e)
         }
     }
 
@@ -445,9 +405,10 @@ class ScreenLockService : Service() {
                     val wasBlocked = app.isBlocked()
                     TimeManager.updateBlockedState(this@ScreenLockService)
                     val isNowBlocked = app.isBlocked()
-                    if (wasBlocked != isNowBlocked) {
+                    val hasAppRestrictions = FamilyTaskStore(this@ScreenLockService).hasAppRestrictions()
+                    if (wasBlocked != isNowBlocked || hasAppRestrictions) {
                         periodicHandler?.post {
-                            Log.d(TAG, "State change detected: $wasBlocked -> $isNowBlocked")
+                            Log.d(TAG, "Refreshing global or per-app block state: $wasBlocked -> $isNowBlocked")
                             updateBlockingOverlay()
                         }
                     }
@@ -489,6 +450,7 @@ class ScreenLockService : Service() {
 
     private fun getNextCheckInterval(): Long {
         return try {
+            if (FamilyTaskStore(this).hasAppRestrictions()) return 2_000L
             val credit = app.getTodayCredit() ?: return 30_000
             val remainingMinutes = credit.minutes - app.getDuration()
             when {
@@ -528,6 +490,10 @@ class ScreenLockService : Service() {
                     }
                     Intent.ACTION_SCREEN_OFF -> {
                         isScreenOn = false
+                        lastForegroundPackage = null
+                        lastForegroundEventTime = 0L
+                        foregroundPackagesAtLastEventTime.clear()
+                        restrictedForegroundPackage = null
                         Log.d(TAG, "Screen turned OFF - pausing periodic checks")
                         pausePeriodicChecks()
                     }
@@ -570,8 +536,8 @@ class ScreenLockService : Service() {
         private const val NOTIFICATION_ID = 1001
         private const val CHANNEL_ID = "screen_lock_service"
         private const val UPDATE_OVERLAY_ONLY = "UPDATE_OVERLAY_ONLY"
-        private const val FOR_BLOCKING = "FOR_BLOCKING"
-        private const val ADMIN_PASSWORD = "3443"
+        private const val MANAGER_VISIBLE = "MANAGER_VISIBLE"
+        private const val MANAGER_HIDDEN = "MANAGER_HIDDEN"
 
         @JvmStatic
         fun startService(context: Context) {
@@ -593,6 +559,14 @@ class ScreenLockService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
             else context.startService(intent)
             Log.d(TAG, "ScreenLockService overlay update requested")
+        }
+
+        @JvmStatic
+        fun setManagerVisible(context: Context, visible: Boolean) {
+            val action = if (visible) MANAGER_VISIBLE else MANAGER_HIDDEN
+            val intent = Intent(context, ScreenLockService::class.java).setAction(action)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+            else context.startService(intent)
         }
     }
 }

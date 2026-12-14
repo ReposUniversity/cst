@@ -12,6 +12,8 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 
 object Utils {
+    data class ForegroundUsageEvent(val packageName: String, val timestamp: Long)
+
     var DAY_IN_MILLIS: Long = 86_400_000
     private val sdf = SimpleDateFormat("dd.MM.yyyy", Locale.ROOT)
 
@@ -40,6 +42,43 @@ object Utils {
                 UsageEvents.Event.SCREEN_NON_INTERACTIVE -> tracker.commitTime(event.timeStamp)
             }
         }
+    }
+
+    fun getForegroundPackage(context: Context, beginTime: Long = getTodayAsMillis()): String? {
+        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val events = manager.queryEvents(beginTime, System.currentTimeMillis())
+        var foregroundPackage: String? = null
+        while (events.hasNextEvent()) {
+            val event = UsageEvents.Event()
+            events.getNextEvent(event)
+            if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND || event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
+                foregroundPackage = event.packageName
+            }
+        }
+        return foregroundPackage
+    }
+
+    fun getForegroundEvents(context: Context, beginTime: Long = getTodayAsMillis()): List<ForegroundUsageEvent> {
+        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val events = manager.queryEvents(beginTime, System.currentTimeMillis())
+        val foregroundEvents = mutableListOf<ForegroundUsageEvent>()
+        while (events.hasNextEvent()) {
+            val event = UsageEvents.Event()
+            events.getNextEvent(event)
+            if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND || event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
+                foregroundEvents += ForegroundUsageEvent(event.packageName, event.timeStamp)
+            }
+        }
+        return foregroundEvents
+    }
+
+    fun getAppUsageMinutesToday(context: Context, packageName: String): Long {
+        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val usage = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, getTodayAsMillis(), System.currentTimeMillis())
+            .filter { it.packageName == packageName }
+            .maxOfOrNull { it.totalTimeInForeground }
+            ?: return 0L
+        return millisToMinutes(usage)
     }
 
     fun ensureCurrentScreenStateTracked(tracker: EventTracker, context: Context, currentTime: Long) {

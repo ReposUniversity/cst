@@ -309,12 +309,7 @@ class ParentDiscoveryService : Service() {
                 "GET_TIME_LEFT" -> getTimeLeftResponse()
                 "LOCK_DEVICE" -> lockDevice()
                 "EXTEND_TIME" -> {
-                    if (parts.size != 2) return "ERROR|Invalid EXTEND_TIME format. Use EXTEND_TIME:minutes"
-                    val minutes = parts[1].toIntOrNull()
-                        ?: return "ERROR|Invalid minutes value"
-                    if (minutes <= 0 || minutes > 1_440) return "ERROR|Invalid minutes. Must be 1-1440"
-                    TimeManager.directTimeExtension(this, minutes)
-                    "TIME_EXTENDED|$minutes minutes added"
+                    "ERROR|Screen time can only be added after a task is reviewed in the parent area"
                 }
                 else -> "ERROR|Unknown command"
             }

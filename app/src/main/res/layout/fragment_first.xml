@@ -1,99 +1,69 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/first_frament_view"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    tools:context=".FirstFragment">
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="28dp">
 
-    <androidx.constraintlayout.widget.ConstraintLayout
+    <TextView
+        android:id="@+id/blockingTitle"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:padding="16dp">
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:text="Seu tempo de tela acabou"
+        android:textColor="@color/family_ink"
+        android:textSize="26sp"
+        android:textStyle="bold" />
 
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:orientation="vertical"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toStartOf="parent"
-            tools:layout_editor_absoluteY="80dp">
+    <TextView
+        android:id="@+id/blockingMessage"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center"
+        android:text="Faça uma tarefa para ganhar mais tempo."
+        android:textColor="@color/family_muted"
+        android:textSize="16sp" />
 
-            <LinearLayout
-                android:id="@+id/linearLayoutMinutes"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:orientation="horizontal">
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/openTasksButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:minHeight="54dp"
+        android:text="Ver tarefas de hoje"
+        android:textAllCaps="false"
+        android:textColor="@color/white"
+        android:textSize="16sp"
+        app:backgroundTint="@color/family_green"
+        app:cornerRadius="14dp" />
 
-                <TextView
-                    android:id="@+id/textViewMinutes"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:fontFamily="serif-monospace"
-                    android:outlineAmbientShadowColor="@color/black"
-                    android:shadowColor="@color/black"
-                    android:shadowRadius="1"
-                    android:text="Minutes: "
-                    android:textColor="@color/white"
-                    android:textSize="20sp"
-                    android:textStyle="bold" />
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/parentUnlockButton"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:minHeight="50dp"
+        android:text="Responsável · liberar o dia com PIN"
+        android:textAllCaps="false"
+        android:textColor="@color/family_green_dark"
+        app:cornerRadius="14dp"
+        app:strokeColor="@color/family_green" />
 
-                <TextView
-                    android:id="@+id/duration"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text=' | '
-                    android:textColor="#8BC34A"
-                    android:textSize="20sp"
-                    android:textStyle="bold" />
-
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/linearLayout"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/textView"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:fontFamily="serif-monospace"
-                    android:outlineAmbientShadowColor="@color/black"
-                    android:shadowColor="@color/black"
-                    android:shadowRadius="1"
-                    android:text="Extend: "
-                    android:textColor="@color/white"
-                    android:textSize="20sp"
-                    android:textStyle="bold" />
-
-                <Button
-                    android:id="@+id/button_first"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="20px"
-                    android:minWidth="300px"
-                    android:minHeight="300px"
-                    android:text="@string/extone"
-                    android:textSize="34sp" />
-
-                <Button
-                    android:id="@+id/button_extfive"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="20px"
-                    android:layout_weight="1"
-                    android:minWidth="300px"
-                    android:minHeight="300px"
-                    android:text="@string/small_ext"
-                    android:textSize="34sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-    </androidx.constraintlayout.widget.ConstraintLayout>
-</androidx.core.widget.NestedScrollView>
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/parentAppUnlockButton"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:minHeight="50dp"
+        android:text="Responsável · autorizar este app com PIN"
+        android:textAllCaps="false"
+        android:textColor="@color/family_green_dark"
+        android:visibility="gone"
+        app:cornerRadius="14dp"
+        app:strokeColor="@color/family_green" />
+</LinearLayout>

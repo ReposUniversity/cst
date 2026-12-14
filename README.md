@@ -1,28 +1,32 @@
-# Child Screen Time - Open Source Parental Control
+# FamilyFlow - Open Source Parental Control
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Android](https://img.shields.io/badge/platform-Android-green.svg)
 ![API Level](https://img.shields.io/badge/API-28+-orange.svg)
 ![Build Status](https://img.shields.io/badge/build-passing-brightgreen.svg)
 
-A powerful, open source parental control application for Android that provides uncompromising screen time management and digital wellness tools for families.
+A Kotlin Android app for family-managed screen time. Children submit completed tasks to earn screen time and one point per approved day.
 
 ## 🌟 Features
 
 ### Core Functionality
-- **Unescapable Screen Blocking**: Creates fullscreen overlay that cannot be bypassed when time limits are reached
-- **Precise Usage Tracking**: Real-time monitoring with minute-by-minute accuracy
-- **Credit-Based Time Management**: Flexible daily allowances with extension options
-- **Password-Protected Admin**: Secure settings access (default: 3443)
-- **Hardware Key Blocking**: Disables home, back, and recent apps during blocking
-- **Intelligent Media Pausing**: Automatically pauses videos, games, and music
+- **Task-earned screen time**: Parents can approve tasks manually or enable immediate daily release per task
+- **Parent review queue**: Review manual tasks, approve them, or request a change with feedback for the child
+- **Automatic daily tasks**: Release the configured minutes immediately when submitted, with one submission per task each day
+- **Evidence options**: Tasks can require a photo; the child may also add a short note
+- **Daily time control**: Set a device's daily base allowance; approved task rewards add to it
+- **Unlock today**: A parent can temporarily lift the screen-time limit until the end of the current day
+- **Monthly allowance**: Earn one point per calendar day with an approved task; parents set the value of each point
+- **Child calendar and streak**: See completed days, the current consecutive-day streak, and the estimated monthly allowance
+- **Goal wishlist**: Children suggest goals; parents approve each suggestion and set or edit its price, then the child picks one current goal
+- **Protected parent area**: Parent controls require a PIN (initial PIN: `5151`), which can be changed in the app
+- **Child view**: Shows time used and available, tasks, review status, and approved minutes
 
 ### Advanced Features
-- **Foreground Service Architecture**: Persistent monitoring that survives system kills
-- **WorkManager Integration**: Background resilience with adaptive intervals
-- **Battery Optimized**: Intelligent monitoring frequency based on remaining time
-- **Device Administrator**: Enhanced security and tamper resistance
-- **Open Source**: Complete transparency with no hidden data collection
+- **Per-device profile**: Set the child's display name for this installation
+- **Daily task templates**: Start with common chores and create family-specific tasks
+- **Local storage**: Task submissions, evidence references, and PIN data stay on the device
+- **Foreground monitoring**: Existing usage tracking and blocking service continue to enforce the daily allowance
 
 ## 🚀 Quick Start
 
@@ -57,14 +61,21 @@ A powerful, open source parental control application for Android that provides u
    - System Alert Window (Settings → Special access → Display over other apps)
    - Device Administrator (Settings → Security → Device admin apps)
 
-2. **Configure Time Limits**
-   - Open the app and set daily time allowances
-   - Configure extension credits (1-minute and 5-minute options)
-   - Test the blocking functionality
+2. **Set up the parent area**
+   - Open **Área dos pais** and enter the initial PIN `5151`
+   - Set the child's name and daily base allowance
+   - Edit the starter task list or add new tasks and rewards
+   - Change the PIN from the parent area
 
-3. **Secure Admin Access**
-   - Default admin password is `3443`
-   - Change this in production deployments
+3. **Review tasks**
+   - The child submits a task and any required photo
+   - Tasks with automatic daily release add their minutes immediately when the child submits, once per task each day
+   - Other tasks wait for a parent to approve the submission or request a change
+   - Each reward is added once to that day's allowance
+- Each date with at least one approved task counts as one point, even if several tasks were completed that day
+- The app shows the month's points multiplied by the value per point as an estimated allowance; parents set that value in the parent area
+
+The profile and controls apply to this installation. There is no shared parent account or remote family dashboard yet. Android's system Settings app is controlled by Android itself; fully blocking it requires provisioning the device as a managed/kiosk device.
 
 ## 📱 Architecture
 
@@ -107,13 +118,7 @@ A powerful, open source parental control application for Android that provides u
 
 ### Time Management
 
-```kotlin
-// Set daily credit (minutes, 5-minute extensions, 10-minute extensions)
-val dailyCredit = Credit(minutes = 120, fiveExtends = 2, tenExtends = 5)
-
-// Check if time is expiring soon (within 5 minutes)
-val expiring = dailyCredit.expiresSoon(app.getDuration())
-```
+Parents set the daily base allowance in the protected area. Each approved task adds its configured reward to that day's allowance; the same submission cannot grant time twice. The next day starts from the saved daily base allowance.
 
 ### Service Configuration
 

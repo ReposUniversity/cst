@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import io.github.childscreentime.model.Credit
+import io.github.childscreentime.model.FamilyTaskStore
 import io.github.childscreentime.service.ParentDiscoveryService
 import io.github.childscreentime.service.ScreenLockService
 import io.github.childscreentime.ui.activities.MainActivity
@@ -36,7 +37,8 @@ object TimeManager {
         app.setDuration(durationMinutes)
         Log.d(TAG, "=== BLOCKING STATE CHECK === Usage: $durationMinutes minutes, Credit: ${credit.minutes} minutes")
 
-        val shouldBlock = durationMinutes >= credit.minutes
+        val unlockedForToday = FamilyTaskStore(context).isTodayUnlocked
+        val shouldBlock = !unlockedForToday && durationMinutes >= credit.minutes
         app.setBlocked(shouldBlock)
         Log.d(TAG, "Should block: $shouldBlock (was: $wasBlocked)")
         if (wasBlocked != shouldBlock) {
@@ -46,7 +48,7 @@ object TimeManager {
             Log.d(TAG, "Blocking state unchanged - no notification needed")
         }
 
-        if (!shouldBlock && credit.expiresSoon(durationMinutes)) {
+        if (!shouldBlock && !unlockedForToday && credit.expiresSoon(durationMinutes)) {
             val remainingMinutes = credit.minutes - durationMinutes
             Log.d(TAG, "Time expiring soon - $remainingMinutes minutes remaining")
             NotificationHelper.showExpirationWarning(context, credit, durationMinutes)
@@ -57,103 +59,32 @@ object TimeManager {
         return wasBlocked != app.isBlocked()
     }
 
-    fun directTimeExtension(context: Context, extendMinutes: Int) {
-        Log.d(TAG, "=== DIRECT TIME EXTENSION START ===")
-        Log.d(TAG, "Direct time extension requested: $extendMinutes minutes")
-        if (extensionInProgress) {
-            Log.w(TAG, "Extension already in progress, skipping request")
-            return
-        }
-        extensionInProgress = true
-
-        try {
-            val app = ScreenTimeApplication.getFromContext(context)
-            val credit = app.getTodayCredit()
-            if (credit == null) {
-                Log.e(TAG, "Cannot extend - credit is null")
-                return
-            }
-            Log.d(TAG, "Before extension - Credit: ${credit.minutes} minutes, Blocked: ${app.isBlocked()}")
-            val durationMinutes = Utils.millisToMinutes(updateInteractiveEventTracker(context))
-            app.setDuration(durationMinutes)
-            Log.d(TAG, "Current usage: $durationMinutes minutes")
-
-            val newCreditMinutes = durationMinutes + extendMinutes
-            credit.minutes = newCreditMinutes
-            app.getTodayCreditPreferences().save(credit)
-            Log.d(TAG, "Direct extension applied. Credit: $newCreditMinutes minutes (usage $durationMinutes + extension $extendMinutes)")
-            app.setBlocked(false)
-            NotificationHelper.resetWarningTracking()
-            notifyScreenLockService(context)
-            MainActivity.finishBlockingInstance()
-
-            Handler(Looper.getMainLooper()).postDelayed({
-                Log.d(TAG, "Post-extension delayed state check starting")
-                updateBlockedState(context)
-                notifyScreenLockService(context)
-                Log.d(TAG, "Post-extension state check completed")
-                extensionInProgress = false
-            }, 500)
-            Log.d(TAG, "After extension - Blocked: ${app.isBlocked()}, Duration: ${app.getDuration()}, Credit: ${credit.minutes}")
-            Log.d(TAG, "=== DIRECT TIME EXTENSION END ===")
-        } catch (e: Exception) {
-            Log.e(TAG, "Error during direct time extension", e)
-            extensionInProgress = false
-        }
+    /** Adds a reviewed task reward once, preserving the rest of the child's daily allowance. */
+    fun grantApprovedMinutes(context: Context, extendMinutes: Int, submissionId: String): Boolean {
+        if (extendMinutes <= 0 || submissionId.isBlank()) return false
+        return grantApprovedMinutes(context, mapOf(submissionId to extendMinutes))
     }
 
-    fun extendTimeWithCredits(context: Context, requestedMinutes: Int): Boolean {
-        if (extensionInProgress) {
-            Log.w(TAG, "Extension already in progress, skipping credit request")
-            return false
-        }
-        extensionInProgress = true
+    /** Adds a set of approved rewards in one update, while tracking every submission idempotently. */
+    fun grantApprovedMinutes(context: Context, rewards: Map<String, Int>): Boolean {
+        if (rewards.isEmpty() || rewards.any { (id, minutes) -> id.isBlank() || minutes <= 0 }) return false
+        val app = ScreenTimeApplication.getFromContext(context)
+        val creditPreferences = app.getTodayCreditPreferences()
 
-        try {
-            val app = ScreenTimeApplication.getFromContext(context)
-            val credit = app.getTodayCredit()
-            if (credit == null) {
-                Log.e(TAG, "Cannot extend - credit is null")
-                return false
-            }
-
-            val grantedMinutes = when {
-                requestedMinutes <= 5 && credit.fiveExtends > 0 -> {
-                    credit.fiveExtends--
-                    Log.d(TAG, "Granted 5-minute extension. Remaining: ${credit.fiveExtends}")
-                    5
-                }
-                credit.tenExtends > 0 -> {
-                    credit.tenExtends--
-                    Log.d(TAG, "Granted 10-minute extension. Remaining: ${credit.fiveExtends}")
-                    10
-                }
-                else -> {
-                    Log.d(TAG, "No extensions available")
-                    return false
-                }
-            }
-
+        return try {
+            val credit = app.getTodayCredit() ?: return false
             val durationMinutes = Utils.millisToMinutes(updateInteractiveEventTracker(context))
-            val newCreditMinutes = durationMinutes + grantedMinutes
-            credit.minutes = newCreditMinutes
-            app.getTodayCreditPreferences().save(credit)
-            app.setBlocked(false)
-            notifyScreenLockService(context)
-            NotificationHelper.resetWarningTracking()
+            app.setDuration(durationMinutes)
+            if (!creditPreferences.saveTaskGrantsOnce(credit, rewards)) return false
 
-            Handler(Looper.getMainLooper()).postDelayed({
-                Log.d(TAG, "Post-credit-extension delayed state check starting")
-                updateBlockedState(context)
-                Log.d(TAG, "Post-credit-extension state check completed")
-                extensionInProgress = false
-            }, 500)
-            Log.d(TAG, "Extension applied. New credit: $newCreditMinutes minutes")
-            return true
+            NotificationHelper.resetWarningTracking()
+            updateBlockedState(context)
+            notifyScreenLockService(context)
+            MainActivity.finishBlockingInstance()
+            true
         } catch (e: Exception) {
-            Log.e(TAG, "Error during credit extension", e)
-            extensionInProgress = false
-            return false
+            Log.e(TAG, "Could not apply approved task reward", e)
+            false
         }
     }
 

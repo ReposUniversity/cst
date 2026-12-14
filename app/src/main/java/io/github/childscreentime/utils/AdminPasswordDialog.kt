@@ -1,74 +1,110 @@
 package io.github.childscreentime.utils
 
+import android.app.Dialog
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.text.Editable
+import android.text.TextWatcher
 import android.util.Log
-import android.widget.EditText
-import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.NavHostFragment
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
+import io.github.childscreentime.R
+import io.github.childscreentime.core.ParentPinStore
 
-/** Shared admin password dialog and navigation helpers. */
+/** Shared, branded parent PIN gate and navigation helpers. */
 object AdminPasswordDialog {
     private const val TAG = "AdminPasswordDialog"
-    private const val ADMIN_PASSWORD = "3443"
 
     fun showPasswordDialog(fragment: Fragment, navigationAction: Int) {
-        showPasswordDialog(fragment.context) {
+        showPasswordDialog(fragment.context, onSuccess = {
             navigateToSecondFragment(fragment, navigationAction)
-        }
+        })
     }
 
-    fun showPasswordDialog(context: Context?, onSuccess: (() -> Unit)?) {
+    fun showPasswordDialog(context: Context?, onSuccess: (() -> Unit)?, onCancel: (() -> Unit)? = null) {
         if (context == null) {
-            Log.w(TAG, "Cannot show dialog - context is null")
+            Log.w(TAG, "Cannot show PIN screen - context is null")
             return
         }
 
-        val passwordInput = EditText(context).apply {
-            hint = "Enter admin password"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
-                android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        val dialog = Dialog(context, R.style.Theme_Childscreentime).apply {
+            setContentView(R.layout.dialog_parent_pin)
+            setCancelable(true)
+            setCanceledOnTouchOutside(false)
+        }
+        val pinInput = dialog.findViewById<TextInputEditText>(R.id.parentPinInput)
+        val pinLayout = dialog.findViewById<TextInputLayout>(R.id.parentPinInputLayout)
+        val cancelButton = dialog.findViewById<MaterialButton>(R.id.parentPinCancel)
+        val submitButton = dialog.findViewById<MaterialButton>(R.id.parentPinSubmit)
+        var cancelHandled = false
+
+        fun cancelAccess() {
+            if (cancelHandled) return
+            cancelHandled = true
+            onCancel?.invoke()
         }
 
-        AlertDialog.Builder(context)
-            .setTitle("Admin Access Required")
-            .setMessage("Enter password to access admin settings:")
-            .setView(passwordInput)
-            .setPositiveButton("OK") { _, _ ->
-                if (isPasswordCorrect(passwordInput.text.toString())) {
-                    Log.d(TAG, "Correct password entered - executing success callback")
-                    onSuccess?.invoke()
-                } else {
-                    Log.d(TAG, "Incorrect password entered")
-                    showPasswordError(context)
-                }
-            }
-            .setNegativeButton("Cancel") { dialog, _ ->
-                Log.d(TAG, "Password dialog cancelled")
+        fun submitPin() {
+            val enteredPin = pinInput.text?.toString().orEmpty()
+            if (isPasswordCorrect(context, enteredPin)) {
+                Log.d(TAG, "Correct parent PIN entered")
                 dialog.dismiss()
+                onSuccess?.invoke()
+            } else {
+                Log.d(TAG, "Incorrect parent PIN entered")
+                pinLayout.error = "PIN incorreto. Tente novamente."
+                pinInput.text?.clear()
+                pinInput.requestFocus()
             }
-            .setCancelable(true)
-            .show()
+        }
+
+        pinInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (!s.isNullOrEmpty()) pinLayout.error = null
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        pinInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                submitPin()
+                true
+            } else {
+                false
+            }
+        }
+        cancelButton.setOnClickListener {
+            cancelAccess()
+            dialog.dismiss()
+        }
+        submitButton.setOnClickListener { submitPin() }
+        dialog.setOnCancelListener { cancelAccess() }
+
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            val sideMargin = (32 * context.resources.displayMetrics.density).toInt()
+            val minimumWidth = (280 * context.resources.displayMetrics.density).toInt()
+            setLayout((context.resources.displayMetrics.widthPixels - sideMargin).coerceAtLeast(minimumWidth), ViewGroup.LayoutParams.WRAP_CONTENT)
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
     }
 
-    fun isPasswordCorrect(password: String): Boolean = ADMIN_PASSWORD == password
+    fun isPasswordCorrect(context: Context, password: String): Boolean = ParentPinStore(context).verify(password)
 
     private fun navigateToSecondFragment(fragment: Fragment, navigationAction: Int) {
         try {
             NavHostFragment.findNavController(fragment).navigate(navigationAction)
-            Log.d(TAG, "Navigation to SecondFragment successful")
+            Log.d(TAG, "Navigation to parent screen successful")
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to navigate to SecondFragment", e)
+            Log.e(TAG, "Failed to navigate to parent screen", e)
         }
-    }
-
-    private fun showPasswordError(context: Context) {
-        AlertDialog.Builder(context)
-            .setTitle("Access Denied")
-            .setMessage("Incorrect password!\nAccess denied.")
-            .setPositiveButton("OK") { dialog, _ -> dialog.dismiss() }
-            .setCancelable(true)
-            .show()
     }
 }

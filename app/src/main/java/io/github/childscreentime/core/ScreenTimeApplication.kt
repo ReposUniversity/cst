@@ -16,6 +16,7 @@ import androidx.work.WorkManager
 import io.github.childscreentime.R
 import io.github.childscreentime.model.Credit
 import io.github.childscreentime.model.CreditPreferences
+import io.github.childscreentime.model.FamilyTaskStore
 import io.github.childscreentime.service.ScreenLockService
 import io.github.childscreentime.service.ScreenTimeWorker
 import io.github.childscreentime.utils.Utils
@@ -30,6 +31,13 @@ class ScreenTimeApplication : Application(), SharedPreferences.OnSharedPreferenc
     private var workManager: WorkManager? = null
     private var credit: Credit? = null
     private var lastCreditSync = 0L
+    private var proofCameraPackages: Set<String> = emptySet()
+    private var proofCameraAccessExpiresAt = 0L
+    private var adminAuthorizedAppPackage: String? = null
+    private var adminAppReturnDeadline = 0L
+    private var adminAppGrantStartedAt = 0L
+    private var adminAuthorizedAppEntered = false
+    private var adminAuthorizedAppLeftBeforeEntry = false
     var creditCallback: ((Credit) -> Unit)? = null
     var msg: String? = null
     var msgMillis = 0L
@@ -91,13 +99,13 @@ class ScreenTimeApplication : Application(), SharedPreferences.OnSharedPreferenc
 
     fun startBackgroundMonitoring() {
         Log.d(TAG, "Starting background monitoring")
+        ScreenLockService.startService(this)
         val manager = workManager
         if (manager == null) {
-            Log.w(TAG, "WorkManager not initialized - cannot start background monitoring")
+            Log.w(TAG, "WorkManager not initialized - service is running without periodic fallback")
             return
         }
 
-        ScreenLockService.startService(this)
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.NOT_REQUIRED)
             .setRequiresBatteryNotLow(false)
@@ -108,7 +116,7 @@ class ScreenTimeApplication : Application(), SharedPreferences.OnSharedPreferenc
             .setConstraints(constraints)
             .addTag(WORK_TAG)
             .build()
-        manager.enqueueUniquePeriodicWork(WORK_TAG, ExistingPeriodicWorkPolicy.REPLACE, request)
+        manager.enqueueUniquePeriodicWork(WORK_TAG, ExistingPeriodicWorkPolicy.KEEP, request)
         Log.d(TAG, "Background monitoring started - WorkManager enqueued with 15-minute intervals")
         Log.w(TAG, "Note: Android may enforce minimum 15-minute intervals for PeriodicWorkRequest")
         Log.i(TAG, "Primary monitoring now handled by ScreenLockService with adaptive intervals")
@@ -149,7 +157,11 @@ class ScreenTimeApplication : Application(), SharedPreferences.OnSharedPreferenc
     private fun isNewCreditDay(): Boolean = lastCreditSync != Utils.getTodayAsMillis()
 
     fun getTodayCreditPreferences(): CreditPreferences =
-        CreditPreferences.getTodayCreditPreferences(sharedPreferences, this)
+        CreditPreferences.getTodayCreditPreferences(
+            sharedPreferences,
+            this,
+            FamilyTaskStore(this).dailyLimitMinutes.toLong(),
+        )
 
     fun registerCreditCallback(callback: ((Credit) -> Unit)?) {
         creditCallback = callback
@@ -166,6 +178,86 @@ class ScreenTimeApplication : Application(), SharedPreferences.OnSharedPreferenc
     @Synchronized fun setInteractiveEventTracker(tracker: Utils.EventTracker?) { interactiveEventTracker = tracker }
     @Synchronized fun getLastSync(): Long = lastSync
     @Synchronized fun setLastSync(lastSync: Long) { this.lastSync = lastSync }
+
+    @Synchronized
+    fun allowProofCameraPackages(packages: Set<String>): Boolean {
+        val validPackages = packages.filter(String::isNotBlank).toSet()
+        if (validPackages.isEmpty()) return false
+        proofCameraPackages = validPackages
+        proofCameraAccessExpiresAt = System.currentTimeMillis() + PROOF_CAMERA_ACCESS_TIMEOUT_MS
+        return true
+    }
+
+    @Synchronized
+    fun isProofCameraAllowed(packageName: String?): Boolean {
+        if (System.currentTimeMillis() >= proofCameraAccessExpiresAt) {
+            proofCameraPackages = emptySet()
+            proofCameraAccessExpiresAt = 0L
+            return false
+        }
+        return !packageName.isNullOrBlank() && packageName in proofCameraPackages
+    }
+
+    @Synchronized
+    fun clearProofCameraAccess() {
+        proofCameraPackages = emptySet()
+        proofCameraAccessExpiresAt = 0L
+    }
+
+    @Synchronized
+    fun allowRestrictedAppForSession(packageName: String): Boolean {
+        if (packageName.isBlank()) return false
+        val grantStartedAt = System.currentTimeMillis()
+        adminAuthorizedAppPackage = packageName
+        adminAppGrantStartedAt = grantStartedAt
+        adminAppReturnDeadline = grantStartedAt + ADMIN_APP_RETURN_TIMEOUT_MS
+        adminAuthorizedAppEntered = false
+        adminAuthorizedAppLeftBeforeEntry = false
+        return true
+    }
+
+    @Synchronized
+    fun isRestrictedAppAllowed(packageName: String?): Boolean =
+        !packageName.isNullOrBlank() &&
+            packageName == adminAuthorizedAppPackage &&
+            !adminAuthorizedAppLeftBeforeEntry &&
+            (adminAuthorizedAppEntered || System.currentTimeMillis() < adminAppReturnDeadline)
+
+    @Synchronized
+    fun clearRestrictedAppAccessAfterLeaving(
+        packageName: String?,
+        managerVisible: Boolean,
+        eventTimestampMs: Long = System.currentTimeMillis(),
+    ) {
+        val authorizedPackage = adminAuthorizedAppPackage ?: return
+        if (eventTimestampMs < adminAppGrantStartedAt) return
+        if (packageName == authorizedPackage) {
+            if (adminAuthorizedAppEntered) return
+            if (adminAuthorizedAppLeftBeforeEntry || System.currentTimeMillis() >= adminAppReturnDeadline) {
+                adminAuthorizedAppPackage = null
+                adminAppReturnDeadline = 0L
+                adminAppGrantStartedAt = 0L
+                adminAuthorizedAppEntered = false
+                adminAuthorizedAppLeftBeforeEntry = false
+                return
+            }
+            adminAuthorizedAppEntered = true
+            adminAppReturnDeadline = 0L
+            return
+        }
+        if (managerVisible && !adminAuthorizedAppEntered) return
+        if (adminAuthorizedAppEntered || adminAppReturnDeadline == 0L || System.currentTimeMillis() >= adminAppReturnDeadline) {
+            adminAuthorizedAppPackage = null
+            adminAppReturnDeadline = 0L
+            adminAppGrantStartedAt = 0L
+            adminAuthorizedAppEntered = false
+            adminAuthorizedAppLeftBeforeEntry = false
+        } else {
+            // A departure before the app was observed in the foreground means the
+            // launch handoff did not complete; never let a quick re-entry reuse it.
+            adminAuthorizedAppLeftBeforeEntry = true
+        }
+    }
 
     @Synchronized
     fun lockDevice(): Boolean = try {
@@ -209,6 +301,8 @@ class ScreenTimeApplication : Application(), SharedPreferences.OnSharedPreferenc
     companion object {
         private const val TAG = "ScreenTimeApplication"
         private const val WORK_TAG = "screen_time_monitoring"
+        private const val PROOF_CAMERA_ACCESS_TIMEOUT_MS = 2 * 60 * 1000L
+        private const val ADMIN_APP_RETURN_TIMEOUT_MS = 5 * 1000L
 
         @JvmStatic
         fun getFromContext(context: Context): ScreenTimeApplication {
