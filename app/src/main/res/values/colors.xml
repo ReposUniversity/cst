@@ -2,4 +2,16 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <color name="family_background">#F4F7F2</color>
+    <color name="family_surface">#FFFFFFFF</color>
+    <color name="family_ink">#20312B</color>
+    <color name="family_muted">#60716A</color>
+    <color name="family_green">#246B55</color>
+    <color name="family_green_dark">#194D3C</color>
+    <color name="family_mint">#E7F3EB</color>
+    <color name="family_border">#DCE6DE</color>
+    <color name="family_pending">#FFF3D9</color>
+    <color name="family_pending_ink">#72531A</color>
+    <color name="family_rejected">#FBEAE7</color>
+    <color name="family_rejected_ink">#9B3A32</color>
 </resources>

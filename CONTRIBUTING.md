@@ -23,7 +23,7 @@ Before contributing, ensure you have:
 - **Android Studio**: Arctic Fox (2020.3.1) or later
 - **Android SDK**: API level 28 (Android 9.0) or higher
 - **Git**: For version control
-- **Java/Kotlin Knowledge**: Basic understanding of Android development
+- **Kotlin Knowledge**: Basic understanding of Android development
 - **Device/Emulator**: For testing your changes
 
 ### Development Environment Setup
@@ -193,7 +193,7 @@ If applicable, add screenshots or videos demonstrating the changes.
 
 ## 📋 Coding Standards
 
-### Java Style Guide
+### Kotlin Style Guide
 
 #### General Principles
 - **Clarity over cleverness**: Write readable, maintainable code
@@ -202,53 +202,41 @@ If applicable, add screenshots or videos demonstrating the changes.
 - **Error handling**: Implement proper exception handling
 
 #### Code Formatting
-```java
-// Class names: PascalCase
-public class TimeManager {
-    
-    // Constants: UPPER_SNAKE_CASE
-    private static final String TAG = "TimeManager";
-    private static final long DEFAULT_INTERVAL = 30000;
-    
-    // Methods: camelCase
-    public static boolean updateBlockedState(Context context) {
-        // Local variables: camelCase
-        boolean wasBlocked = app.blocked;
-        
-        // Clear, descriptive variable names
-        long currentUsageMinutes = Utils.millisToMinutes(duration);
-        
-        // Proper error handling
-        try {
-            // Implementation
-        } catch (Exception e) {
-            Log.e(TAG, "Error updating blocked state", e);
-            return false;
+```kotlin
+object TimeManager {
+    private const val TAG = "TimeManager"
+    private const val DEFAULT_INTERVAL = 30_000L
+
+    fun updateBlockedState(context: Context): Boolean {
+        val wasBlocked = app.isBlocked()
+        val currentUsageMinutes = Utils.millisToMinutes(duration)
+
+        return try {
+            // Keep the state update readable and handle expected failures.
+            updateState(context, currentUsageMinutes, wasBlocked)
+        } catch (exception: Exception) {
+            Log.e(TAG, "Error updating blocked state", exception)
+            false
         }
     }
 }
 ```
 
 #### Documentation Standards
-```java
+```kotlin
 /**
- * Updates the blocking state based on current usage and available credit.
- * 
- * This method performs the core logic for determining whether the device
- * should be blocked based on time usage. It updates the global application
- * state and notifies relevant services.
- * 
- * @param context The application context for accessing system services
- * @return true if the blocking state changed, false otherwise
- * @throws SecurityException if usage access permission is not granted
+ * Updates the blocking state from current usage and available credit.
+ *
+ * @param context application context used to access Android services
+ * @return true when the blocking state changes
  */
-public static boolean updateBlockedState(Context context) {
+fun updateBlockedState(context: Context): Boolean {
     // Implementation
 }
 ```
 
 #### Logging Guidelines
-```java
+```kotlin
 // Use appropriate log levels
 Log.d(TAG, "Debug information for development");
 Log.i(TAG, "General information about app state");
@@ -256,7 +244,7 @@ Log.w(TAG, "Warning about potential issues");
 Log.e(TAG, "Error that needs attention", exception);
 
 // Include context in log messages
-Log.d(TAG, "Usage check: " + minutes + " minutes used, " + credit + " minutes allowed");
+Log.d(TAG, "Usage check: $minutes minutes used, $credit minutes allowed")
 ```
 
 ### XML Guidelines
@@ -302,18 +290,18 @@ Log.d(TAG, "Usage check: " + minutes + " minutes used, " + credit + " minutes al
 - **Test edge cases** and error conditions
 - **Maintain high coverage** for critical components
 
-```java
+```kotlin
 @Test
-public void testUpdateBlockedState_WithValidCredit_UpdatesCorrectly() {
+fun updateBlockedState_withValidCredit_updatesCorrectly() {
     // Arrange
-    Context mockContext = mock(Context.class);
+    val mockContext = mock<Context>()
     // Setup mocks
     
     // Act
-    boolean result = TimeManager.updateBlockedState(mockContext);
+    val result = TimeManager.updateBlockedState(mockContext)
     
     // Assert
-    assertTrue(result);
+    assertTrue(result)
     // Verify expected behavior
 }
 ```
@@ -346,30 +334,30 @@ Before submitting a PR, test:
 ### Component Guidelines
 
 #### Services
-```java
-public class ScreenLockService extends Service {
-    // Services should be focused on specific tasks
-    // Use foreground services for long-running operations
-    // Implement proper lifecycle management
+```kotlin
+class ScreenLockService : Service() {
+    // Keep services focused on a clear responsibility.
+    // Use foreground services for user-visible long-running work.
+    // Implement lifecycle cleanup in onDestroy().
 }
 ```
 
 #### Activities
-```java
-public class MainActivity extends AppCompatActivity {
-    // Activities should be lightweight
-    // Delegate business logic to separate classes
-    // Handle configuration changes properly
+```kotlin
+class MainActivity : AppCompatActivity() {
+    // Keep activities lightweight.
+    // Delegate business logic to separate classes.
+    // Handle configuration changes properly.
 }
 ```
 
 #### Data Classes
-```java
-public class Credit {
-    // Immutable data objects when possible
-    // Clear, descriptive field names
-    // Proper equals/hashCode implementation
-}
+```kotlin
+data class Credit(
+    var minutes: Long,
+    var fiveExtends: Long,
+    var tenExtends: Long,
+)
 ```
 
 ## 🌍 Internationalization
@@ -401,13 +389,13 @@ public class Credit {
 ## 📝 Documentation Standards
 
 ### Code Comments
-```java
+```kotlin
 // Single-line comments for brief explanations
 /* Multi-line comments for detailed explanations
  * that require more space and formatting */
 
 /**
- * JavaDoc for public APIs - always include:
+ * KDoc for public APIs should include:
  * - Purpose and behavior
  * - Parameter descriptions
  * - Return value description
