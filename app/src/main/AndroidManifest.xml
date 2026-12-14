@@ -3,6 +3,15 @@
           xmlns:tools="http://schemas.android.com/tools"
           android:versionCode="2" android:versionName="1.1" android:compileSdkVersion="28" android:compileSdkVersionCodename="9">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="28" tools:ignore="ExpiredTargetSdkVersion"/>
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
     <uses-permission android:name="android.permission.DISABLE_KEYGUARD"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
@@ -49,8 +58,27 @@
         <activity android:name="io.github.childscreentime.ui.activities.StatusActivity"
             android:exported="false"
             android:label="Kid Lock Status"
-            android:theme="@style/Theme.AppCompat.Light.NoActionBar">
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Childscreentime">
         </activity>
+        <activity android:name="io.github.childscreentime.ui.activities.ParentUnlockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="Acesso dos pais"
+            android:launchMode="singleTask"
+            android:taskAffinity="io.github.childscreentime.parent_unlock"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Childscreentime" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/task_proof_paths" />
+        </provider>
         
         <!-- Foreground service for persistent screen blocking -->
         <service 
@@ -61,6 +89,20 @@
             <property 
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Screen time monitoring and parental control" />
+        </service>
+
+        <service
+            android:name="io.github.childscreentime.service.AppRestrictionAccessibilityService"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/app_restriction_accessibility_service"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/app_restriction_accessibility_service" />
         </service>
         
         <!-- Foreground service for parent device discovery -->
@@ -80,6 +122,15 @@
 
             <intent-filter>
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver android:name="io.github.childscreentime.receiver.StartupReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>
