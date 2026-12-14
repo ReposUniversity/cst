@@ -206,9 +206,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: app/build/outputs/apk/release/app-release-unsigned.apk
-          name: "Child Screen Time v${{ steps.version.outputs.new_version }}"
+          name: "FamilyFlow v${{ steps.version.outputs.new_version }}"
           body: |
-            ## Child Screen Time v${{ steps.version.outputs.new_version }}
+            ## FamilyFlow v${{ steps.version.outputs.new_version }}
             
             ### Version Info
             - Version Code: ${{ steps.version.outputs.new_code }}

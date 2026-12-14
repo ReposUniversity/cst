@@ -19,6 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "childscreentime"
+rootProject.name = "FamilyFlow"
 include(":app")
- 

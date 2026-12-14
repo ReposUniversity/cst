@@ -31,7 +31,7 @@ class MainActivity : AppCompatActivity() {
             continueInitialization()
         } else {
             Log.e(TAG, "Overlay permission denied - app cannot function")
-            exitWithError("Show over other apps permission is required. Child Screen Time cannot block screen without this permission.")
+            exitWithError("Show over other apps permission is required. FamilyFlow cannot block the screen without this permission.")
         }
     }
 
@@ -44,7 +44,7 @@ class MainActivity : AppCompatActivity() {
             checkOverlayPermission()
         } else {
             Log.e(TAG, "Usage access permission denied - app cannot function")
-            exitWithError("Usage Access permission is required. Child Screen Time cannot function without accurate time tracking.")
+            exitWithError("Usage Access permission is required. FamilyFlow cannot function without accurate time tracking.")
         }
     }
 
@@ -102,7 +102,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun requestUsageAccessPermission() {
-        Toast.makeText(this, "Usage Access permission is required for Child Screen Time to function properly", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Usage Access permission is required for FamilyFlow to function properly", Toast.LENGTH_LONG).show()
         try {
             usageAccessLauncher.launch(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
         } catch (e: Exception) {
@@ -151,7 +151,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton(R.string.exit_app) { _, _ ->
-                exitWithError("Show over other apps permission is required. Child Screen Time cannot function without this permission.")
+                exitWithError("Show over other apps permission is required. FamilyFlow cannot function without this permission.")
             }
             .setCancelable(false)
             .show()

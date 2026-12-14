@@ -1,0 +1,40 @@
+name: Bug report
+description: Report behavior that does not work as expected.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Please remove children’s personal information, photos, PINs, and private device details before submitting.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected to happen.
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: FamilyFlow version
+      placeholder: "For example, 0.1.0"
+  - type: input
+    id: android-version
+    attributes:
+      label: Android version and device
+      placeholder: "For example, Android 15 on Pixel 8"
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Add a redacted log or screenshot if it helps explain the issue.
